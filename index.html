@@ -62,9 +62,17 @@ h1{font-size:26px;color:var(--pd);margin-top:6px}
 .card:has(#start:not(.hidden)) .fig{cursor:pointer}
 .rn{display:inline-block;min-width:28px;font-style:normal;color:var(--pd);font-weight:700;margin-right:4px}
 .rk:not(.vt) .row{grid-template-columns:minmax(0,1.8fr) 1fr 40px}
+
+.snd{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);right:10px;z-index:50;width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.88);box-shadow:0 2px 8px rgba(0,0,0,.18);font-size:20px;line-height:1;cursor:pointer;padding:0}
+.snd:active{transform:scale(.92)}
+.snd.bg{right:60px}
+.snd.off{opacity:.55}
 </style>
 </head>
 <body>
+<button type="button" class="snd" id="snd" aria-label="효과음 켜기/끄기" aria-pressed="true">🔊</button>
+<button type="button" class="snd bg" id="bgmb" aria-label="배경음악 켜기/끄기" aria-pressed="true">🎵</button>
+<audio id="bgm" src="bgm.mp3" loop preload="none"></audio>
 <div class="wrap">
  <div class="hd"><span class="badge">오로라 스타 아카데미 · 프리즘스톤 숍</span><h1>유닛 적성 테스트</h1></div>
  <div class="card">
@@ -291,6 +299,7 @@ $("vgo").onclick=async()=>{if(pickV<0)return;const g=$("vgo");g.disabled=true;g.
 $("vskip").onclick=showResult;
 function done(){MONO.classList.remove("hidden");$("quiz").classList.add("hidden");$("bar").style.width="100%";showVote()}
 function showResult(){
+ if(window.sfx)sfx("result");
  MONO.classList.remove("hidden");$("quiz").classList.add("hidden");$("vote").classList.add("hidden");
  const r=rank(),u=U[r[0]],s=U[r[1]];
  say("결과가 나왔어! "+u[7]);
@@ -299,6 +308,83 @@ function showResult(){
  fillBoard();
  $("again").onclick=()=>{R.classList.add("hidden");$("start").classList.remove("hidden");say("다시 해볼까? 마음이 바뀌었을지도 모르잖니~")};
 }
+
+/* ▼ 효과음 (파일 없이 브라우저에서 직접 합성) */
+(function(){
+ let ctx=null,on=true;const SK="prismSound_v1";
+ try{if(localStorage.getItem(SK)==="off")on=false}catch(e){}
+ const btn=document.getElementById("snd");
+ function paint(){btn.textContent=on?"🔊":"🔇";btn.setAttribute("aria-pressed",on?"true":"false")}
+ paint();
+ function ac(){
+  if(!ctx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;try{ctx=new C()}catch(e){return null}}
+  if(ctx.state==="suspended"){try{ctx.resume()}catch(e){}}
+  return ctx;
+ }
+ function tone(f,t0,d,type,v,f2){
+  const c=ctx,o=c.createOscillator(),g=c.createGain(),t=c.currentTime+t0;
+  o.type=type||"sine";o.frequency.setValueAtTime(f,t);
+  if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(v||.16,t+.012);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+d);
+  o.connect(g);g.connect(c.destination);o.start(t);o.stop(t+d+.03);
+ }
+ const S={
+  tap:()=>tone(880,0,.07,"sine",.12),
+  opt:()=>{tone(659,0,.09,"triangle",.15);tone(988,.07,.14,"triangle",.15)},
+  next:()=>{tone(523,0,.08,"triangle",.14);tone(784,.07,.14,"triangle",.14)},
+  start:()=>{[523,659,784,1047].forEach((f,i)=>tone(f,i*.07,.16,"triangle",.14))},
+  back:()=>tone(520,0,.14,"sine",.13,330),
+  vsel:()=>{tone(784,0,.07,"square",.07);tone(1175,.06,.12,"triangle",.14)},
+  cast:()=>{[523,659,784,1047,1319].forEach((f,i)=>tone(f,i*.08,.2,"triangle",.14))},
+  poke:()=>tone(700,0,.1,"sine",.13,1100),
+  result:()=>{
+   [523,659,784,1047].forEach((f,i)=>tone(f,i*.11,.22,"triangle",.15));
+   [1047,1319,1568].forEach(f=>tone(f,.46,.7,"sine",.12));
+   [2093,2637,3136].forEach((f,i)=>tone(f,.55+i*.09,.18,"sine",.05));
+  }
+ };
+ window.sfx=function(n){if(!on)return;if(!ac())return;try{S[n]&&S[n]()}catch(e){}};
+ btn.addEventListener("click",function(e){
+  e.stopPropagation();on=!on;paint();
+  try{localStorage.setItem(SK,on?"on":"off")}catch(er){}
+  if(on){if(ac())S.tap()}
+ });
+ document.addEventListener("click",function(e){
+  const b=e.target.closest&&e.target.closest("button");
+  if(!b){
+   if(e.target.closest&&e.target.closest(".fig")&&!document.getElementById("start").classList.contains("hidden"))sfx("poke");
+   return;
+  }
+  if(b.id==="snd")return;
+  const id=b.id,c=b.classList;
+  if(c.contains("opt"))sfx("opt");
+  else if(c.contains("vopt"))sfx("vsel");
+  else if(id==="back")sfx("back");
+  else if(id==="go")sfx("start");
+  else if(id==="nx"||id==="skip")sfx("next");
+  else if(id==="vgo")sfx("cast");
+  else sfx("tap");
+ },true);
+})();
+
+/* ▼ 배경음악 (같은 폴더의 bgm.mp3) */
+(function(){
+ const a=document.getElementById("bgm"),b=document.getElementById("bgmb"),K="prismBgm_v1";
+ let on=true,fade=0;a.volume=0;
+ try{if(localStorage.getItem(K)==="off")on=false}catch(e){}
+ function paint(){b.classList.toggle("off",!on);b.setAttribute("aria-pressed",on?"true":"false")}
+ paint();
+ const MAXV=.3;
+ function fadeTo(v,done){clearInterval(fade);fade=setInterval(()=>{const d=v-a.volume;if(Math.abs(d)<.02){a.volume=v;clearInterval(fade);done&&done()}else a.volume=Math.max(0,Math.min(1,a.volume+(d>0?.02:-.04)))},40)}
+ function play(){if(!on||!a.paused)return;const r=a.play();if(r&&r.then)r.then(()=>fadeTo(MAXV)).catch(()=>{});else fadeTo(MAXV)}
+ function stop(){fadeTo(0,()=>a.pause())}
+ a.addEventListener("error",()=>{b.style.display="none"});
+ b.addEventListener("click",e=>{e.stopPropagation();on=!on;paint();try{localStorage.setItem(K,on?"on":"off")}catch(er){}if(on)play();else stop()});
+ document.addEventListener("click",()=>{if(on&&a.paused)play()},true);
+ document.addEventListener("visibilitychange",()=>{if(document.hidden){clearInterval(fade);a.pause()}else if(on)play()});
+})();
 </script>
 </body>
 </html>
